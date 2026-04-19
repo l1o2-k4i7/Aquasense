@@ -1,0 +1,19 @@
+{
+  "name": "aquaculture-pro",
+  "version": "1.0.0",
+  "description": "Aquaculture Project Management Web Application",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "seed": "node seed.js"
+  },
+  "keywords": ["aquaculture", "project-management", "nodejs", "express", "mongodb"],
+  "author": "AquaCulture Pro",
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "mongoose": "^8.0.3"
+  }
+}

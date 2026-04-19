@@ -1,0 +1,29 @@
+# ── Python Services (python_bridge + serial_reader) ─────────────────────────
+# python:3.10-slim works on ARM64 Jetson Nano
+FROM python:3.10-slim-bullseye
+
+# System deps for pyserial (USB serial) and numpy/pandas (C extensions)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    g++ \
+    python3-dev \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install Python dependencies
+COPY python/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy ML scripts
+COPY python/ .
+
+# Dataset will be mounted at runtime via docker-compose volume:
+#   ./data → /home/aqua/fish1
+# p1.py reads: /home/aqua/fish1/dataset4.xlrd
+RUN mkdir -p /home/aqua/fish1
+
+# Default: run the Flask bridge (serial_reader uses a different CMD override)
+EXPOSE 8001
+CMD ["python", "python_bridge.py"]

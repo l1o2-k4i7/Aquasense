@@ -1,0 +1,130 @@
+version: "3.8"
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  AquaPro — Offline Docker Stack for Jetson Nano 2GB
+#
+#  Services
+#  ────────
+#  mongodb        MongoDB 4.4  (ARM64-compatible)          port 27017
+#  nodejs         Node 16 web + API server                 port 5000
+#  python-bridge  Flask ML prediction bridge               port 8001
+#  serial-reader  ESP32 RX USB reader → pushes live data   (no port)
+#
+#  All services are on a private bridge network (aquapro_net).
+#  Nothing is exposed to the internet — fully offline.
+#
+#  Quick start:
+#    ./aquapro.sh start
+# ═══════════════════════════════════════════════════════════════════════════
+
+networks:
+  aquapro_net:
+    driver: bridge
+
+volumes:
+  mongo_data:          # persistent MongoDB storage survives container restarts
+  mongo_config:
+
+services:
+
+  # ── 1. MongoDB 4.4 ────────────────────────────────────────────────────────
+  mongodb:
+    image: mongo:4.4
+    container_name: aquapro_mongodb
+    restart: unless-stopped
+    networks:
+      - aquapro_net
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+    environment:
+      # No auth — Jetson is a closed offline device
+      MONGO_INITDB_DATABASE: jetson
+    # Limit WiredTiger cache to 256 MB — safe for 2 GB RAM Jetson
+    command: mongod --wiredTigerCacheSizeGB 0.25 --bind_ip_all
+    healthcheck:
+      test: ["CMD", "mongo", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── 2. Python Bridge (ML prediction) ─────────────────────────────────────
+  python-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    image: aquapro_python:latest
+    container_name: aquapro_python_bridge
+    restart: unless-stopped
+    networks:
+      - aquapro_net
+    volumes:
+      # Mount dataset so p1.py can read /home/aqua/fish1/dataset4.xlrd
+      - ./data:/home/aqua/fish1:ro
+    environment:
+      BRIDGE_PORT: "8001"
+    ports:
+      - "8001:8001"          # expose for debugging; not needed for prod
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s     # ML model load takes a few seconds
+
+  # ── 3. Node.js Dashboard + API ───────────────────────────────────────────
+  nodejs:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aquapro_nodejs:latest
+    container_name: aquapro_nodejs
+    restart: unless-stopped
+    networks:
+      - aquapro_net
+    environment:
+      PORT: "5000"
+      NODE_ENV: production
+      MONGO_URI: mongodb://mongodb:27017/jetson
+      PYTHON_BRIDGE_URL: http://python-bridge:8001
+    ports:
+      - "5000:5000"          # access dashboard at http://<jetson-ip>:5000
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      python-bridge:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e",
+             "require('http').get('http://localhost:5000/api/monitoring/data',r=>process.exit(r.statusCode===200?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ── 4. Serial Reader (ESP32 RX → Node.js + Bridge) ───────────────────────
+  serial-reader:
+    image: aquapro_python:latest       # reuse the same Python image
+    container_name: aquapro_serial_reader
+    restart: unless-stopped
+    networks:
+      - aquapro_net
+    # Pass the USB serial device into the container
+    # Change /dev/ttyUSB0 to /dev/ttyACM0 if your ESP32 shows up as ACM
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    environment:
+      SERIAL_PORT: /dev/ttyUSB0
+      SERIAL_BAUD: "115200"
+      NODEJS_URL: http://nodejs:5000
+      BRIDGE_URL: http://python-bridge:8001
+      RETRY_DELAY_SEC: "5"
+    command: python serial_reader.py
+    depends_on:
+      nodejs:
+        condition: service_healthy
+      python-bridge:
+        condition: service_healthy
+    # serial-reader has no HTTP port — it only pushes outward
