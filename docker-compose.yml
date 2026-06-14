@@ -1,4 +1,4 @@
-version: "3.8"
+version: "2.2"
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  AquaPro — Offline Docker Stack for Jetson Nano 2GB
@@ -29,7 +29,7 @@ services:
 
   # ── 1. MongoDB 4.4 ────────────────────────────────────────────────────────
   mongodb:
-    image: mongo:4.4
+    image: mongo:4.4.18
     container_name: aquapro_mongodb
     restart: unless-stopped
     networks:
@@ -47,7 +47,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
+
 
   # ── 2. Python Bridge (ML prediction) ─────────────────────────────────────
   python-bridge:
@@ -72,7 +72,6 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 30s     # ML model load takes a few seconds
 
   # ── 3. Node.js Dashboard + API ───────────────────────────────────────────
   nodejs:
@@ -92,17 +91,14 @@ services:
     ports:
       - "5000:5000"          # access dashboard at http://<jetson-ip>:5000
     depends_on:
-      mongodb:
-        condition: service_healthy
-      python-bridge:
-        condition: service_healthy
+      - mongodb
+      - python-bridge
     healthcheck:
       test: ["CMD", "node", "-e",
              "require('http').get('http://localhost:5000/api/monitoring/data',r=>process.exit(r.statusCode===200?0:1))"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 15s
 
   # ── 4. Serial Reader (ESP32 RX → Node.js + Bridge) ───────────────────────
   serial-reader:
@@ -123,8 +119,5 @@ services:
       RETRY_DELAY_SEC: "5"
     command: python serial_reader.py
     depends_on:
-      nodejs:
-        condition: service_healthy
-      python-bridge:
-        condition: service_healthy
-    # serial-reader has no HTTP port — it only pushes outward
+      - nodejs
+      - python-bridge   # serial-reader has no HTTP port — it only pushes outward

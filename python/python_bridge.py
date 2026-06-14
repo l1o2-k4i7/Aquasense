@@ -28,7 +28,7 @@ GET /snapshot – returns latest live sensor reading (set by serial reader)
 Internal endpoint used by serial_reader.py
 POST /update-snapshot  – updates in-memory latest sensor snapshot
 """
-
+import p1
 import os
 import sys
 import json

@@ -100,7 +100,7 @@ cmd_start() {
   check_public_folder
 
   info "Building Docker images (first run may take 5–10 min on Jetson)…"
-  docker-compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" build --parallel
+  docker-compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" build
 
   info "Starting containers…"
   docker-compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" up -d
